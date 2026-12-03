@@ -253,7 +253,11 @@ label { font-size: .85rem; font-weight: 600; color: var(--text-mid); letter-spac
   background: var(--pale-blue); border-radius: 12px;
   border: 2px dashed var(--border-dark);
 }
-#qr-container canvas, #qr-container img { border-radius: 6px; }
+#qr-container .qr-canvas {
+  width: 260px; height: 260px; max-width: 100%;
+  image-rendering: pixelated; image-rendering: crisp-edges;
+  background: #fff;
+}
 
 .modal-url {
   background: var(--off-white); border: 1px solid var(--border);

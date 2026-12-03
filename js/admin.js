@@ -161,40 +161,67 @@ function showQRModal(cert) {
   document.getElementById('qr-modal-name').textContent  = cert.participantName;
   document.getElementById('qr-url-display').textContent = url;
 
-  // Clear previous QR code
+  // Render new QR code
   var container = document.getElementById('qr-container');
   container.innerHTML = '';
-
-  // Render new QR code
-  /* global QRCode */
-  new QRCode(container, {
-    text:         url,
-    width:        240,
-    height:       240,
-    colorDark:    '#1a3a6b',
-    colorLight:   '#ffffff',
-    correctLevel: QRCode.CorrectLevel.H
-  });
+  container.appendChild(buildQRCanvas(url, 8));
 
   document.getElementById('qr-modal').classList.add('active');
 }
 
-function downloadQR() {
-  var canvas = document.querySelector('#qr-container canvas');
-  var img    = document.querySelector('#qr-container img');
-  var dataUrl;
+// QR rendering rules that keep codes easy to scan on every phone:
+//  - pure black on white (maximum contrast)
+//  - 4-module white quiet zone around the code (required by the QR spec)
+//  - every module is a whole number of pixels, no anti-aliasing
+//  - error correction "M" + automatic (smallest possible) version
+var QR_QUIET_ZONE = 4;
 
-  if (canvas) {
-    dataUrl = canvas.toDataURL('image/png');
-  } else if (img) {
-    var c = document.createElement('canvas');
-    c.width  = img.naturalWidth  || 240;
-    c.height = img.naturalHeight || 240;
-    c.getContext('2d').drawImage(img, 0, 0);
-    dataUrl = c.toDataURL('image/png');
-  } else {
-    return;
+function makeQR(text) {
+  /* global qrcode */
+  var qr = qrcode(0, 'M');
+  qr.addData(text, 'Byte');
+  qr.make();
+  return qr;
+}
+
+/**
+ * Draw the QR code for `text` onto a new canvas.
+ * @param {string} text
+ * @param {number} cellSize  pixels per module (integer)
+ * @returns {HTMLCanvasElement}
+ */
+function buildQRCanvas(text, cellSize) {
+  var qr    = makeQR(text);
+  var count = qr.getModuleCount();
+  var size  = (count + QR_QUIET_ZONE * 2) * cellSize;
+
+  var canvas = document.createElement('canvas');
+  canvas.width  = size;
+  canvas.height = size;
+  canvas.className = 'qr-canvas';
+
+  var ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#000000';
+  for (var r = 0; r < count; r++) {
+    for (var c = 0; c < count; c++) {
+      if (qr.isDark(r, c)) {
+        ctx.fillRect((c + QR_QUIET_ZONE) * cellSize, (r + QR_QUIET_ZONE) * cellSize, cellSize, cellSize);
+      }
+    }
   }
+  return canvas;
+}
+
+function downloadQR() {
+  if (!currentCertData) return;
+  var url = generateDetailsUrl(currentCertData);
+  var modules = makeQR(url).getModuleCount() + QR_QUIET_ZONE * 2;
+  // High-resolution PNG (~1000px+) for printing on certificates
+  var cellSize = Math.max(10, Math.ceil(1000 / modules));
+  var dataUrl  = buildQRCanvas(url, cellSize).toDataURL('image/png');
 
   var name = currentCertData
     ? (currentCertData.registerCode || 'certificate').replace(/\//g, '-')

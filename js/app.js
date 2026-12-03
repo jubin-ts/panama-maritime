@@ -32,13 +32,61 @@ function encodeData(data) {
   }
 }
 
+// Compact QR payload format ("v2"): the visible certificate fields joined
+// by a unit-separator character, UTF-8 encoded, then base64url (no padding).
+// Prefixed with "2" in the URL hash. This is roughly half the size of the old
+// base64(JSON) format, which keeps the QR code small and easy to scan.
+var COMPACT_FIELDS = [
+  'participantName', 'passportId', 'nationality', 'courseName', 'certType',
+  'registerCode', 'issueDate', 'expiryDate', 'issuingOfficer'
+];
+var COMPACT_SEP = '\u001f';
+
+function _utf8ToBase64Url(str) {
+  var bytes = new TextEncoder().encode(str);
+  var binary = '';
+  for (var i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function _base64UrlToUtf8(b64) {
+  b64 = b64.replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  var binary = atob(b64);
+  var bytes  = new Uint8Array(binary.length);
+  for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
 /**
- * Decode a base64 string back to a certificate data object.
- * Uses TextDecoder when available, with a plain ASCII fallback.
+ * Encode certificate data compactly for use in the QR / details URL.
+ * @param {Object} data
+ * @returns {string}
+ */
+function encodeCompact(data) {
+  var values = COMPACT_FIELDS.map(function (k) {
+    return String(data[k] == null ? '' : data[k]).split(COMPACT_SEP).join(' ').trim();
+  });
+  while (values.length && values[values.length - 1] === '') values.pop();
+  return '2' + _utf8ToBase64Url(values.join(COMPACT_SEP));
+}
+
+/**
+ * Decode a details-page hash. Supports the compact "2…" format and the
+ * legacy base64(JSON) format so previously printed QR codes keep working.
  * @param {string} encoded
  * @returns {Object|null}
  */
 function decodeData(encoded) {
+  if (!encoded) return null;
+  if (encoded.charAt(0) === '2') {
+    try {
+      var parts = _base64UrlToUtf8(encoded.slice(1)).split(COMPACT_SEP);
+      var obj = {};
+      COMPACT_FIELDS.forEach(function (k, i) { obj[k] = parts[i] || ''; });
+      if (obj.participantName || obj.registerCode) return obj;
+    } catch (e) { /* fall through to legacy */ }
+  }
   try {
     var binary = atob(encoded);
     var bytes  = new Uint8Array(binary.length);
@@ -66,12 +114,12 @@ function getBasePath() {
 }
 
 /**
- * Build the public certificate URL encoding all data in the hash.
+ * Build the public certificate URL (compact certificate data in the hash).
  * @param {Object} data
  * @returns {string}
  */
 function generateDetailsUrl(data) {
-  return getBasePath() + 'details.html#' + encodeData(data);
+  return getBasePath() + 'details.html#' + encodeCompact(data);
 }
 
 /**
